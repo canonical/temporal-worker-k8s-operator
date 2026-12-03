@@ -1462,6 +1462,30 @@ def test_host_info_relation_changed_reconciles(context, state):
     assert _get_plan_environment(state_out)["TEMPORAL_HOST"] == f"{FRONTEND_HOST}:7233"
 
 
+def test_host_info_relation_changed_withdrawn_data_falls_back_to_host_config(context, state):
+    state = _host_info_state(state, tls=False)
+    host_info = state.get_relations("temporal-host-info")[0]
+    state = context.run(context.on.relation_changed(host_info), state)
+    assert _get_plan_environment(state)["TEMPORAL_HOST"] == f"{FRONTEND_HOST}:7233"
+
+    state = _with_relation(state, state.get_relation(host_info.id), remote_app_data={})
+    state_out = context.run(context.on.relation_changed(state.get_relation(host_info.id)), state)
+
+    assert state_out.unit_status == ops.ActiveStatus(ACTIVE_STATUS_MESSAGE)
+    assert _get_plan_environment(state_out)["TEMPORAL_HOST"] == state.config["host"]
+
+
+def test_host_info_relation_changed_without_data_or_host_config_blocks(context, state):
+    host_info = ops.testing.Relation("temporal-host-info", remote_app_data={})
+    state = dataclasses.replace(state, relations=[*state.relations, host_info], config={**state.config, "host": ""})
+
+    state_out = context.run(context.on.relation_changed(host_info), state)
+
+    assert state_out.unit_status == ops.BlockedStatus(
+        "temporal-host-info relation not established; set deprecated `host` config as fallback"
+    )
+
+
 def test_host_info_relation_broken_falls_back_to_the_host_config(context, state):
     state = _host_info_state(state, tls=False)
     host_info = state.get_relations("temporal-host-info")[0]
